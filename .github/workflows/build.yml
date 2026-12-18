@@ -1,0 +1,32 @@
+name: Build SaaPatcher
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Windows x86
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Configure
+        run: cmake -S . -B build -A Win32 -DBUILD_TESTING=ON
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: SaaPatcher-win32
+          path: build/Release/SaaPatcher.asi
+          if-no-files-found: error
