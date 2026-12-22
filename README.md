@@ -132,18 +132,26 @@ return real_CreateFileA(name, ...);        // 未命中：读磁盘
 
 过滤器只替换这个 `CArchiveFS` 对象的 vtable 指针（不是改共享的 `.rdata`）；代码和配置都在内存里，随进程结束消失。匹配不是唯一的 `samp.dll` 会被拒绝；如果发现别的组件已把分支改成全局 `0xEB`，插件不会覆盖它，因为这种全局跳跃无法再按文件名保留 SAA。
 
-### 完整性计数修复（R1/R2 输入卡死）
+### 完整性计数修复（全版本）
 
-SA-MP 0.3.7 R1/R2 在启动时会通过 `CArchiveFS` 的读取分支，对 `handling.cfg`、`melee.dat`、`weapon.dat` 三个文件名做完整性比较（把文件名摘要与内置的 20 字节常量比对）。每命中一项，`CGame` 里的计数加一；三项都通过时为 3。
+SA-MP 0.3.7 及 0.3.DL 在启动时会通过 `CArchiveFS` 的读取分支，对 `handling.cfg`、`melee.dat`、`weapon.dat` 三个文件名做完整性比较（把文件名摘要与内置的 20 字节常量比对）。每命中一项，`CGame` 里的计数加一；三项都通过时为 3。**实测这 7 个客户端未装 SaaPatcher 时该计数最终都是 3。**
 
-SaaPatcher 按文件 bypass 时，`HookGetFileIndex` 返回 `0xFFFFFFFF`，SA-MP 直接走磁盘 `CreateFileA` 分支，**原来那条会做完整性比较并加计数的 archive 分支被跳过**。计数因此不足 3。之后在开火时（R1 中为 `0xA9E70`，读取开火控制块 `0xB73458+0x22`），代码发现计数不是 3，就调用 `100B2F70` 并进入混淆 VM，改写 GTA 的输入补丁（`0x541DF5`、`0x53F417`、`0x53F41F` 等），表现为松不开枪、WASD/视角失效。`.poop1` 段的混淆 VM 只是这段惩罚逻辑在 R1/R2 上的执行载体，并不是计数不足的根因；R3 以后的 `samp.dll` 没有 `.poop1`，但仍能找到同样的三个摘要常量和计数模式（未实测是否也会触发同样的锁输入）。
+SaaPatcher 按文件 bypass 时，`HookGetFileIndex` 返回 `0xFFFFFFFF`，SA-MP 直接走磁盘 `CreateFileA` 分支，**原来那条会做完整性比较并加计数的 archive 分支被跳过**。默认 10 项配置下三个文件都被 bypass，计数于是停在 0 —— 和原版的 3 不一致。
 
-修复方式：`HookGetFileIndex` 在按配置返回 `0xFFFFFFFF` 之前，如果文件名是上述三个之一，就把被跳过的那次计数补回去：
+在 R1/R2 上这个差异还会造成输入卡死：开火时（R1 中为 `0xA9E70`，读取开火控制块 `0xB73458+0x22`）代码发现计数不是 3，就调用 `100B2F70` 并进入 `.poop1` 段的混淆 VM，改写 GTA 的输入补丁（`0x541DF5`、`0x53F417`、`0x53F41F` 等），表现为松不开枪、WASD/视角失效。`.poop1` 只是 R1/R2 上这段惩罚逻辑的执行载体，并不是计数不足的根因。R3/R3-1/R4/R5/0.3.DL 没有 `.poop1`，实测计数为 0 时开火也不会锁输入，但它们仍会做同样的三个摘要比较并计数；为与未装插件的原版一致，这里同样补回被跳过的计数。
 
-- R1：`*reinterpret_cast<DWORD*>(*reinterpret_cast<DWORD*>(samp_base + 0x21A10C) + 0x61)++`
-- R2：`*reinterpret_cast<DWORD*>(*reinterpret_cast<DWORD*>(samp_base + 0x21A114) + 0x55)++`
+修复方式：`HookGetFileIndex` 在按配置返回 `0xFFFFFFFF` 之前，如果文件名是上述三个之一，就把被跳过的那次计数补回去。各客户端通过 `samp.dll` 的 PE `AddressOfEntryPoint` 区分：
 
-版本由 `samp.dll` 的 PE `SizeOfImage` 区分（R1 `0x330000`、R2 `0x335000`）。其它版本（R3/R3-1/R4/R5/0.3.DL）没有为这项计数做适配，也不会被写入任何额外内存。使用默认 10 项配置（三个文件都 bypass）时，修复后计数仍能到达 3；已用真实鼠标 `mouse_event` 开火验证 R1/R2 的输入补丁保持原始，不再出现卡死。
+| 版本 | EntryPoint RVA | CGame 全局 RVA | 计数偏移 |
+|---|---:|---:|---:|
+| 0.3.7-R1 | `0x31DF13` | `0x21A10C` | `+0x61` |
+| 0.3.7-R2 | `0x3195DD` | `0x21A114` | `+0x55` |
+| 0.3.7-R3 / R3-1 | `0xCC490` / `0xCC4D0` | `0x26E8F4` | `+0x55` |
+| 0.3.7-R4 | `0xCBCB0` | `0x26EA24` | `+0x55` |
+| 0.3.7-R5 | `0xCBC90` | `0x26EBAC` | `+0x55` |
+| 0.3.DL | `0xFDB60` | `0x2ACA3C` | `+0x55` |
+
+未知 EntryPoint 的 `samp.dll` 不会被写入。使用默认 10 项配置（三个文件都 bypass）时，修复后 7 个版本读到的计数都是 3；R1/R2 上用真实鼠标 `mouse_event` 开火验证补丁保持原始、不再卡死，R3 上也验证了修复后开火正常（弹药 83-17→83-16、补丁不变）。
 
 ## 构建
 

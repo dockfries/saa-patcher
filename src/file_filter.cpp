@@ -13,7 +13,8 @@ GetFileIndexCharFn g_original_get_file_index = nullptr;
 void* g_proxy_vtable[16] = {};
 bool g_installed = false;
 std::uint8_t* g_samp_base = nullptr;
-int g_integrity_mode = 0;  // 1 = R1, 2 = R2, 0 = other/unknown (do not touch)
+std::uintptr_t g_integrity_global_rva = 0;
+std::size_t g_integrity_counter_offset = 0;
 
 bool IsIntegrityCheckedName(const char* filename) {
     if (filename == nullptr) return false;
@@ -28,17 +29,16 @@ bool IsIntegrityCheckedName(const char* filename) {
 
 DWORD __fastcall HookGetFileIndex(void* archive, void* /*unused*/, char* filename) {
     if (filename != nullptr && ShouldBypassSaa(filename)) {
-        // SAMP R1's archive branch would have hashed this filename and, on a match
-        // against its expected digest, incremented CGame+0x61. Bypassing the branch
-        // skips that increment; with the count below 3 SAMP punishes the next shot
-        // via its VM (input patches rewritten to NOP). Recreate the increment here.
-        if (g_samp_base != nullptr && g_integrity_mode != 0 && IsIntegrityCheckedName(filename)) {
-            const std::uintptr_t g_rva = g_integrity_mode == 2 ? 0x21A114u : 0x21A10Cu;
-            const std::size_t counter_offset = g_integrity_mode == 2 ? 0x55u : 0x61u;
-            auto** cg_slot = reinterpret_cast<void**>(g_samp_base + g_rva);
+        // SAMP's archive branch hashes these filenames and, on a match against its
+        // expected digest, increments the CGame integrity counter. Bypassing the
+        // branch skips that increment, leaving the counter below the original
+        // value of 3 (in R1/R2 this also gates the input-lockout trigger).
+        // Recreate the increment here for every supported client layout.
+        if (g_samp_base != nullptr && g_integrity_global_rva != 0 && IsIntegrityCheckedName(filename)) {
+            auto** cg_slot = reinterpret_cast<void**>(g_samp_base + g_integrity_global_rva);
             if (cg_slot != nullptr && *cg_slot != nullptr) {
                 auto* counter = reinterpret_cast<unsigned long*>(
-                    reinterpret_cast<std::uint8_t*>(*cg_slot) + counter_offset);
+                    reinterpret_cast<std::uint8_t*>(*cg_slot) + g_integrity_counter_offset);
                 ++*counter;
             }
         }
@@ -78,8 +78,38 @@ FilterInstallResult InstallArchiveFileFilter(HMODULE samp_module, std::uintptr_t
     g_samp_base = reinterpret_cast<std::uint8_t*>(samp_module);
     {
         const auto e_lfanew = *reinterpret_cast<const std::uint32_t*>(g_samp_base + 0x3C);
-        const auto size_of_image = *reinterpret_cast<const std::uint32_t*>(g_samp_base + e_lfanew + 0x50);
-        g_integrity_mode = size_of_image == 0x330000u ? 1 : (size_of_image == 0x335000u ? 2 : 0);
+        const auto entry_point = *reinterpret_cast<const std::uint32_t*>(g_samp_base + e_lfanew + 0x28);
+        switch (entry_point) {
+            case 0x31DF13u:  // 0.3.7-R1
+                g_integrity_global_rva = 0x21A10C;
+                g_integrity_counter_offset = 0x61;
+                break;
+            case 0x3195DDu:  // 0.3.7-R2
+                g_integrity_global_rva = 0x21A114;
+                g_integrity_counter_offset = 0x55;
+                break;
+            case 0xCC490u:   // 0.3.7-R3
+            case 0xCC4D0u:   // 0.3.7-R3-1
+                g_integrity_global_rva = 0x26E8F4;
+                g_integrity_counter_offset = 0x55;
+                break;
+            case 0xCBCB0u:   // 0.3.7-R4
+                g_integrity_global_rva = 0x26EA24;
+                g_integrity_counter_offset = 0x55;
+                break;
+            case 0xCBC90u:   // 0.3.7-R5
+                g_integrity_global_rva = 0x26EBAC;
+                g_integrity_counter_offset = 0x55;
+                break;
+            case 0xFDB60u:   // 0.3.DL
+                g_integrity_global_rva = 0x2ACA3C;
+                g_integrity_counter_offset = 0x55;
+                break;
+            default:
+                g_integrity_global_rva = 0;
+                g_integrity_counter_offset = 0;
+                break;
+        }
     }
 
     void* archive = *reinterpret_cast<void**>(global_address);
