@@ -132,6 +132,19 @@ return real_CreateFileA(name, ...);        // 未命中：读磁盘
 
 过滤器只替换这个 `CArchiveFS` 对象的 vtable 指针（不是改共享的 `.rdata`）；代码和配置都在内存里，随进程结束消失。匹配不是唯一的 `samp.dll` 会被拒绝；如果发现别的组件已把分支改成全局 `0xEB`，插件不会覆盖它，因为这种全局跳跃无法再按文件名保留 SAA。
 
+### 完整性计数修复（R1/R2 输入卡死）
+
+SA-MP 0.3.7 R1/R2 在启动时会通过 `CArchiveFS` 的读取分支，对 `handling.cfg`、`melee.dat`、`weapon.dat` 三个文件名做完整性比较（把文件名摘要与内置的 20 字节常量比对）。每命中一项，`CGame` 里的计数加一；三项都通过时为 3。
+
+SaaPatcher 按文件 bypass 时，`HookGetFileIndex` 返回 `0xFFFFFFFF`，SA-MP 直接走磁盘 `CreateFileA` 分支，**原来那条会做完整性比较并加计数的 archive 分支被跳过**。计数因此不足 3。之后在开火时（R1 中为 `0xA9E70`，读取开火控制块 `0xB73458+0x22`），代码发现计数不是 3，就调用 `100B2F70` 并进入混淆 VM，改写 GTA 的输入补丁（`0x541DF5`、`0x53F417`、`0x53F41F` 等），表现为松不开枪、WASD/视角失效。`.poop1` 段的混淆 VM 只是这段惩罚逻辑在 R1/R2 上的执行载体，并不是计数不足的根因；R3 以后的 `samp.dll` 没有 `.poop1`，但仍能找到同样的三个摘要常量和计数模式（未实测是否也会触发同样的锁输入）。
+
+修复方式：`HookGetFileIndex` 在按配置返回 `0xFFFFFFFF` 之前，如果文件名是上述三个之一，就把被跳过的那次计数补回去：
+
+- R1：`*reinterpret_cast<DWORD*>(*reinterpret_cast<DWORD*>(samp_base + 0x21A10C) + 0x61)++`
+- R2：`*reinterpret_cast<DWORD*>(*reinterpret_cast<DWORD*>(samp_base + 0x21A114) + 0x55)++`
+
+版本由 `samp.dll` 的 PE `SizeOfImage` 区分（R1 `0x330000`、R2 `0x335000`）。其它版本（R3/R3-1/R4/R5/0.3.DL）没有为这项计数做适配，也不会被写入任何额外内存。使用默认 10 项配置（三个文件都 bypass）时，修复后计数仍能到达 3；已用真实鼠标 `mouse_event` 开火验证 R1/R2 的输入补丁保持原始，不再出现卡死。
+
 ## 构建
 
 需要 Windows x86 MSVC、Windows SDK 和 CMake。运行时只依赖 `KERNEL32.dll`，静态链接 CRT，无第三方库。

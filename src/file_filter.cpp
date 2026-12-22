@@ -12,9 +12,36 @@ using GetFileIndexCharFn = DWORD(__thiscall*)(void*, char*);
 GetFileIndexCharFn g_original_get_file_index = nullptr;
 void* g_proxy_vtable[16] = {};
 bool g_installed = false;
+std::uint8_t* g_samp_base = nullptr;
+int g_integrity_mode = 0;  // 1 = R1, 2 = R2, 0 = other/unknown (do not touch)
+
+bool IsIntegrityCheckedName(const char* filename) {
+    if (filename == nullptr) return false;
+    const char* base = filename;
+    for (const char* p = filename; *p != '\0'; ++p) {
+        if (*p == '\\' || *p == '/') base = p + 1;
+    }
+    return _stricmp(base, "handling.cfg") == 0 ||
+           _stricmp(base, "melee.dat") == 0 ||
+           _stricmp(base, "weapon.dat") == 0;
+}
 
 DWORD __fastcall HookGetFileIndex(void* archive, void* /*unused*/, char* filename) {
     if (filename != nullptr && ShouldBypassSaa(filename)) {
+        // SAMP R1's archive branch would have hashed this filename and, on a match
+        // against its expected digest, incremented CGame+0x61. Bypassing the branch
+        // skips that increment; with the count below 3 SAMP punishes the next shot
+        // via its VM (input patches rewritten to NOP). Recreate the increment here.
+        if (g_samp_base != nullptr && g_integrity_mode != 0 && IsIntegrityCheckedName(filename)) {
+            const std::uintptr_t g_rva = g_integrity_mode == 2 ? 0x21A114u : 0x21A10Cu;
+            const std::size_t counter_offset = g_integrity_mode == 2 ? 0x55u : 0x61u;
+            auto** cg_slot = reinterpret_cast<void**>(g_samp_base + g_rva);
+            if (cg_slot != nullptr && *cg_slot != nullptr) {
+                auto* counter = reinterpret_cast<unsigned long*>(
+                    reinterpret_cast<std::uint8_t*>(*cg_slot) + counter_offset);
+                ++*counter;
+            }
+        }
         return 0xFFFFFFFFu;
     }
     return g_original_get_file_index(archive, filename);
@@ -47,6 +74,12 @@ FilterInstallResult InstallArchiveFileFilter(HMODULE samp_module, std::uintptr_t
     }
     if (samp_module == nullptr || global_address == 0 || !Readable(reinterpret_cast<void*>(global_address), sizeof(void*))) {
         return FilterInstallResult::Failed;
+    }
+    g_samp_base = reinterpret_cast<std::uint8_t*>(samp_module);
+    {
+        const auto e_lfanew = *reinterpret_cast<const std::uint32_t*>(g_samp_base + 0x3C);
+        const auto size_of_image = *reinterpret_cast<const std::uint32_t*>(g_samp_base + e_lfanew + 0x50);
+        g_integrity_mode = size_of_image == 0x330000u ? 1 : (size_of_image == 0x335000u ? 2 : 0);
     }
 
     void* archive = *reinterpret_cast<void**>(global_address);
