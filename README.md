@@ -1,30 +1,32 @@
 # SaaPatcher
 
-一个很小的 32 位 ASI 插件：**按文件名决定哪些文件绕过 SA-MP 自带的 `samp.saa` 覆盖层，改读磁盘或 ModLoader 的文件。**
+**English** | [简体中文](README.zh-CN.md)
 
-默认只启用 **10 个与单机内容相同** 的条目；其余 **16 个与单机内容不同** 的条目（`gta.dat`、`default.dat`、`LAn2.ide` 等）默认继续走 `samp.saa`，避免把整套 SA-MP 数据换成单机数据导致的不兼容。对默认启用的 `handling.cfg` 等文件，ModLoader 的模组文件和合并缓存可以正常生效。
+A tiny 32-bit ASI plugin that decides, **per filename**, which files bypass SA-MP's built-in `samp.saa` overlay and are read from disk or from ModLoader instead.
 
-这类需求过去通常被称为“联机数据补丁”。社区里还有 CustomSAA2、OpenSaa 等项目；本项目的实现和它们不同：不替换 SAA 文件，而是通过 `SaaPatcher.ini` 的配置项，对受支持的 26 个文件名逐个决定是绕过 SAA 读磁盘，还是继续读 SAA。
+By default it only enables **10 entries whose contents match single-player**; the other **16 entries that differ from single-player** (`gta.dat`, `default.dat`, `LAn2.ide`, etc.) keep reading from `samp.saa`, so the whole SA-MP data set is not replaced with single-player data and made incompatible. For files enabled by default such as `handling.cfg`, ModLoader mods and merged caches work as usual.
 
-## 为什么需要 SaaPatcher
+Tools for this kind of request have traditionally been called "multiplayer data patches". There are other community projects such as CustomSAA2 and OpenSaa; this project takes a different approach: it does not replace the SAA file, but uses the settings in `SaaPatcher.ini` to decide, for each of the 26 supported filenames, whether it bypasses SAA and reads from disk or keeps reading SAA.
 
-SA-MP 官方引入 `samp.saa`（San Andreas Archive）的一个核心目的，是反作弊和保证联机数据一致：车辆性能、武器参数以及核心地图配置等原本都能由玩家直接修改本地文件。在联机环境中，这既可能带来不公平的优势，也容易让客户端与服务端使用的数据不一致。把 `handling.cfg`、`weapon.dat`、`gta.dat` 等文件收进 `samp.saa` 并优先读取，就能覆盖玩家磁盘上的同名文件，减少这类本地篡改的影响。
+## Why SaaPatcher exists
 
-因此，想在 SA-MP 中用 `handling.cfg` 调漂移参数、改武器参数或替换地图配置，通常就需要“联机数据补丁”这类工具，在客户端运行时对指定文件放开 SAA 覆盖。SaaPatcher 做的就是这件事，但它只按 `SaaPatcher.ini` 中配置的受支持文件名逐个放行，而不是把整套 SAA 数据源直接替换掉。
+One core purpose of SA-MP's official introduction of `samp.saa` (San Andreas Archive) is anti-cheat and consistency of multiplayer data: vehicle handling, weapon parameters, core map configuration and so on could all originally be modified directly by players in their local files. In multiplayer, this can give an unfair advantage and can also make the data used by the client disagree with the server. Gathering `handling.cfg`, `weapon.dat`, `gta.dat` and similar files into `samp.saa` and reading them with priority can shadow same-named files on the player's disk and reduce the impact of such local tampering.
 
-## 快速上手
+Therefore, to tune drift parameters through `handling.cfg`, change weapon parameters, or replace map configuration in SA-MP, you usually need a "multiplayer data patch"-style tool that opens up SAA's override for chosen files while the client is running. SaaPatcher does that, but only per filename as configured in `SaaPatcher.ini`, rather than replacing the whole SAA data source.
 
-你需要：
+## Quick start
 
-- 32 位 x86 的 GTA:SA 1.0 和 SA-MP（0.3.7 R1 / R2 / R3 / R3-1 / R4 / R5、0.3.DL）。
+You need:
 
-安装：
+- 32-bit x86 GTA:SA 1.0 and SA-MP (0.3.7 R1 / R2 / R3 / R3-1 / R4 / R5, and 0.3.DL).
 
-1. 把 `SaaPatcher.asi` 放到 ASI Loader 会加载的位置。
-   - 用 ModLoader 0.3.7 时，推荐 `modloader\SaaPatcher\SaaPatcher.asi`（由它的 `std.asi` 加载）。
-   - 用其它 Loader 时按该 Loader 的规则放（常见是游戏根目录）。
-2. 启动游戏。插件会在 ASI 同目录创建默认的 `SaaPatcher.ini`，也会在 `saa-patcher.log` 留日志。
-3. 日志出现类似下面三行即加载成功：
+Installation:
+
+1. Put `SaaPatcher.asi` where your ASI Loader will load it.
+   - With ModLoader 0.3.7, `modloader\SaaPatcher\SaaPatcher.asi` is recommended (it is loaded by ModLoader's `std.asi`).
+   - With other loaders, follow that loader's convention (usually the game root directory).
+2. Start the game. The plugin creates a default `SaaPatcher.ini` next to the ASI and leaves a log in `saa-patcher.log`.
+3. Three log lines similar to these mean it loaded successfully:
 
    ```text
    SaaPatcher: ASI loaded; waiting for samp.dll
@@ -32,42 +34,42 @@ SA-MP 官方引入 `samp.saa`（San Andreas Archive）的一个核心目的，�
    samp.dll+0x62B7C: per-file archive filter installed; 10 of 26 filenames bypass SAA, remainder still read SAA
    ```
 
-日志是追加的。修改只在进程内存里，重启游戏就失效；要取消，退出游戏并删除或改名 ASI 即可。插件会把自己固定到进程结束，不能热卸载。
+The log is append-only. Changes exist only in process memory and disappear when the game restarts; to undo them, exit the game and delete or rename the ASI. The plugin pins itself until the process ends and cannot be unloaded live.
 
-## 配置 `SaaPatcher.ini`
+## Configuring `SaaPatcher.ini`
 
-配置和 ASI、日志放同一目录。首次加载时如果文件不存在，会自动生成；改完重启游戏生效。
+The config lives in the same directory as the ASI and the log. If the file does not exist on first load it is generated automatically; restart the game after editing it.
 
 ```ini
 [Files]
-; 1 = 这个文件名绕过 samp.saa，读磁盘/ModLoader
-; 0 = 这个文件名继续从 samp.saa 读
+; 1 = this filename bypasses samp.saa and is read from disk/ModLoader
+; 0 = this filename keeps reading from samp.saa
 handling.cfg=1
 ...
 gta.dat=0
 ...
 ```
 
-默认值是：
+The defaults are:
 
 ```text
-启用（1，与单机文件内容相同，10 个）：
+Enabled (1, contents identical to single-player, 10 entries):
 melee.dat, carmods.dat, handling.cfg, object.dat, weapon.dat,
 surface.dat, timecyc.dat, vehicles.ide, ped.dat, shopping.dat
 
-禁用（0，仍走 samp.saa，与单机文件内容不同，16 个）：
+Disabled (0, still read from samp.saa, contents differ from single-player, 16 entries):
 stream.ini, tracks2.dat, tracks4.dat, vehicle.txd, props.ide, LAn2.ide,
 script.img, peds.ide, default.ide, LAxref.ide, loadscs.txd, ar_stats.dat,
 default.dat, LAw2.ide, main.scm, gta.dat
 ```
 
-- 键名只认文件名、不区分大小写；其它文件名不在控制范围，仍按 SA-MP 原有行为处理。
-- `1` 只跳过 SAA 的覆盖，并不会解包 SAA。对应磁盘文件缺失时真实 `CreateFileA` 会失败，不会回退到 SAA；请保留完整单机文件。`samp.saa` 本身仍不能删。
-- 把 16 个「禁用」条目改成 `1` 是允许的，但那是原先全量绕过的行为，可能使客户端启动时崩溃。本机在 Open Multiplayer Launcher + 0.3.DL 下实测全量绕过在加载 `LAn2.IPL` 时崩在 `0x00534134`，所以默认不这样做。
+- Only the filename part of a key is matched, case-insensitively; other filenames are outside the plugin's control and keep SA-MP's original behavior.
+- `1` only skips SAA's override; it does not extract SAA. If the corresponding disk file is missing, the real `CreateFileA` fails and does not fall back to SAA, so keep the complete single-player files. `samp.saa` itself still cannot be deleted.
+- Changing all 16 "disabled" entries to `1` is allowed, but that is the earlier full-bypass behavior and may crash the client at startup. On this machine under Open Multiplayer Launcher + 0.3.DL, full bypass was measured to crash at `0x00534134` while loading `LAn2.IPL`, so that is not the default.
 
-## 配合 ModLoader 覆盖文件
+## Overriding files with ModLoader
 
-对 `handling.cfg` 这类默认启用的文件，直接把模组放进 `modloader` 下**各自的子目录**，不必手动解包或合并，也不要直接覆盖根目录原文件：
+For files enabled by default such as `handling.cfg`, put mods in their own subdirectories under `modloader`; there is no need to unpack or merge manually, and do not overwrite the original file in the game root:
 
 ```text
 GTA San Andreas\
@@ -80,14 +82,14 @@ GTA San Andreas\
       handling.cfg
 ```
 
-- **只有一个 `handling.cfg` 时，ModLoader 是整文件替换，不会把它和默认 `data\handling.cfg` 逐行合并。** 必须复制完整原版 `handling.cfg` 后再改对应行；只放改过的一行会丢掉其它车辆的定义，以及文件末尾的 `^` 车辆动画组定义，可能导致一下车就在 `CVehicleAnimGroup::ComputeAnimDoorOffsets`（`0x6E3DD8`）崩溃。
-- 多个 `handling.cfg`：ModLoader 才会把默认文件和各个模组合并成缓存，例如 `%LOCALAPPDATA%\modloader\<id>\gta3.std.data\0\handling.cfg`。但**每一份自定义 `handling.cfg` 都必须包含完整的默认条目**：原版有、而任意一份自定义缺失的条目会被丢掉，所以“两份都只写一行 `ELEGY`”不行，也不能一份完整、一份只写一行。
-- 如果两份完整文件都改了 `ELEGY`：两行相同则没问题；两行不同时，ModLoader 按“与默认值不同的值优先、相同权重看枚举顺序”的规则选值，不能当作可靠的先后覆盖。不要依赖两个文件同时改同一辆车的冲突写法。
-- 非合并型文件由 ModLoader 自己的优先级决定。不要把 `handling.cfg` 直接放在 `modloader\handling.cfg`；ModLoader 要求它在某个模组子目录里。
+- **With only one `handling.cfg`, ModLoader replaces the whole file and does not merge it line by line with the default `data\handling.cfg`.** Copy the complete original `handling.cfg` and then edit the relevant lines; shipping only a modified line drops other vehicles' definitions and the trailing `^` vehicle animation group definitions, and may crash in `CVehicleAnimGroup::ComputeAnimDoorOffsets` (`0x6E3DD8`) as soon as you exit a vehicle.
+- With multiple `handling.cfg` files, only then does ModLoader merge the default file and each mod into a cache, for example `%LOCALAPPDATA%\modloader\<id>\gta3.std.data\0\handling.cfg`. But **every custom `handling.cfg` must contain the complete default entries**: entries present in the original but missing from any custom file are dropped, so "two files each containing only one `ELEGY` line" does not work, and neither does one complete file plus a one-line file.
+- If two complete files both change `ELEGY`: identical lines are fine; if the lines differ, ModLoader uses "values that differ from the default take priority; equal weights follow enumeration order". Do not treat this as a reliable last-wins override. Do not rely on conflicting edits to the same vehicle in two files.
+- Files that are not mergeable follow ModLoader's own priority. Do not put `handling.cfg` directly at `modloader\handling.cfg`; ModLoader requires it inside a mod subdirectory.
 
-### 只写改动的 handling 行
+### Editing only the changed handling line
 
-不想复制完整 `handling.cfg` 时，可以用 ModLoader 的 readme 行读取功能：
+If you do not want to copy the full `handling.cfg`, you can use ModLoader's readme line-reading feature:
 
 ```text
 GTA San Andreas\
@@ -97,52 +99,52 @@ GTA San Andreas\
       elegy.txt
 ```
 
-- 文件名任意，不要求叫 `elegy.txt` 或 `readme.txt`；识别条件是扩展名为 `.txt`、文件不超过 60,000 字节，并且位于 `modloader` 下的某个模组子目录（不能直接放 `modloader` 根目录）。
-- `.txt` 里只写改过的 `ELEGY ...` 整行（可以有多行）。ModLoader 0.3.7 会逐行尝试匹配支持的数据格式；识别为 handling 行后，以默认 `data\handling.cfg` 为基础把这行合并进去，其它条目仍读默认文件。
-- 使用这种方式时，不要在同一模组子目录再放 `handling.cfg`；如果已经放了完整 `handling.cfg` 并想改用 `.txt`，先把该 `handling.cfg` 移走或改名。
+- The filename is arbitrary; it does not have to be `elegy.txt` or `readme.txt`. It is recognized when the extension is `.txt`, the file is no larger than 60,000 bytes, and it is in a mod subdirectory under `modloader` (not directly in the `modloader` root).
+- Put only the full edited `ELEGY ...` line or lines in the `.txt`. ModLoader 0.3.7 tries each line against its supported data formats; once recognized as a handling line it is merged on top of the default `data\handling.cfg`, while other entries still come from the default file.
+- When using this method, do not also put a `handling.cfg` in the same mod subdirectory. If you already put a complete `handling.cfg` there and want to switch to `.txt`, move or rename that `handling.cfg` first.
 
-**为什么不会绕过 ModLoader：** ModLoader 在 SA-MP 之前先改好要读取的路径（指向模组文件或合并缓存），SA-MP 的 `CreateFileA` 钩子拿到的已经是这个路径。对于配置为 `1` 的文件名，本插件让 SA-MP 命中真实磁盘读取，不会把路径改回默认路径。
+**Why this does not bypass ModLoader:** ModLoader sets the path to read (the mod file or merged cache) before SA-MP starts, so the path SA-MP's `CreateFileA` hook receives is already that path. For filenames configured as `1`, this plugin lets SA-MP hit the real disk read and does not reset the path to the default path.
 
-检查 `modloader\modloader.log`：`handling.cfg` 应显示 `Loading custom vehicles handling "<模组文件或缓存路径>"`；若仍是 `default vehicles handling`，先检查目录是不是放错了，以及 ModLoader 是否被正常加载。
+Check `modloader\modloader.log`: `handling.cfg` should show `Loading custom vehicles handling "<mod file or cache path>"`; if it still shows `default vehicles handling`, first check whether the directory is wrong and whether ModLoader itself loaded.
 
-## SAA 与这 28 个槽位
+## SAA and these 28 slots
 
-SAA 是 SA-MP 自带的 SAA2 归档 `samp.saa`。SA-MP 处理 `CreateFileA` 时只取路径最后的文件名（忽略目录），转小写并算哈希：
+SAA is SA-MP's built-in SAA2 archive `samp.saa`. When SA-MP handles `CreateFileA`, it takes only the last component of the path (ignoring directories), lowercases it, and hashes it:
 
-- 命中时直接返回归档内的数据，不打开磁盘文件；ModLoader 的缓存路径也会被基名命中。
-- 没命中才调用真实 `CreateFileA`。
+- On a hit it returns the data from the archive directly without opening the disk file; ModLoader cache paths are also matched by their basename.
+- Only on a miss does it call the real `CreateFileA`.
 
-这份 `samp.saa` 里有 26 个可按文件名命中的单机文件：16 个与单机内容不同、10 个相同。字段、哈希、大小及调用链见 [`docs/saa-reference.md`](docs/saa-reference.md)。
+This `samp.saa` contains 26 single-player files that can be matched by filename: 16 differ from single-player and 10 are identical. See [`docs/saa-reference.md`](docs/saa-reference.md) for fields, hashes, sizes and the call chain.
 
-## 实现原理
+## How it works
 
-SA-MP 在 `samp.dll` 中钩住 `CreateFileA`，查完 SAA 后：
+SA-MP hooks `CreateFileA` in `samp.dll`; after the SAA lookup:
 
 ```c
 if (archive_index != 0xFFFFFFFF) {
-    return open_from_saa(archive_index);   // 命中：用 SAA
+    return open_from_saa(archive_index);   // hit: use SAA
 }
-return real_CreateFileA(name, ...);        // 未命中：读磁盘
+return real_CreateFileA(name, ...);        // miss: read disk
 ```
 
-当前实现**不改写这段分支的代码字节**。它仍在 `samp.dll` 可执行节里查找同一段 32 字节的唯一指令窗口，并从中定位 `g_pArchive` 指针；随后复制 `CArchiveFS` 的 vtable，把 `GetFileIndex(char*)` 槽（offset `0x0C`）换成插件里的过滤器：
+The current implementation **does not rewrite the code bytes of this branch**. It still searches the executable section of `samp.dll` for the same unique 32-byte instruction window and locates the `g_pArchive` pointer from it; it then copies the `CArchiveFS` vtable and replaces the `GetFileIndex(char*)` slot (offset `0x0C`) with the plugin's filter:
 
-- 配置为启用的基名：直接返回 `0xFFFFFFFF`，SA-MP 原有的「未命中」分支就会调用真实 `CreateFileA`。
-- 其它名字：调用原来的 `GetFileIndex(char*)`，继续走 SAA。
+- For a basename enabled in the config: return `0xFFFFFFFF` directly, so SA-MP's original "miss" branch calls the real `CreateFileA`.
+- For all other names: call the original `GetFileIndex(char*)` and keep using SAA.
 
-过滤器只替换这个 `CArchiveFS` 对象的 vtable 指针（不是改共享的 `.rdata`）；代码和配置都在内存里，随进程结束消失。匹配不是唯一的 `samp.dll` 会被拒绝；如果发现别的组件已把分支改成全局 `0xEB`，插件不会覆盖它，因为这种全局跳跃无法再按文件名保留 SAA。
+The filter only replaces the vtable pointer of this `CArchiveFS` object (not the shared `.rdata`); code and configuration live in memory and disappear when the process exits. A `samp.dll` whose match is not unique is rejected; if another component has already turned the branch into a global `0xEB` jump, the plugin does not overwrite it, because such a global jump can no longer preserve SAA per filename.
 
-### 完整性计数修复（全版本）
+### Integrity counter fix (all versions)
 
-SA-MP 0.3.7 及 0.3.DL 在启动时会通过 `CArchiveFS` 的读取分支，对 `handling.cfg`、`melee.dat`、`weapon.dat` 三个文件名做完整性比较（把文件名摘要与内置的 20 字节常量比对）。每命中一项，`CGame` 里的计数加一；三项都通过时为 3。**实测这 7 个客户端未装 SaaPatcher 时该计数最终都是 3。**
+During startup, SA-MP 0.3.7 and 0.3.DL compare the integrity of three filenames through the `CArchiveFS` read branch — `handling.cfg`, `melee.dat` and `weapon.dat` — by comparing a digest of the filename against built-in 20-byte constants. Each match increments a counter in `CGame`; when all three pass, it is 3. **All 7 clients were measured to reach this count of 3 without SaaPatcher installed.**
 
-SaaPatcher 按文件 bypass 时，`HookGetFileIndex` 返回 `0xFFFFFFFF`，SA-MP 直接走磁盘 `CreateFileA` 分支，**原来那条会做完整性比较并加计数的 archive 分支被跳过**。默认 10 项配置下三个文件都被 bypass，计数于是停在 0 —— 和原版的 3 不一致。
+When SaaPatcher bypasses a file, `HookGetFileIndex` returns `0xFFFFFFFF`, so SA-MP takes the disk `CreateFileA` branch directly and **the archive branch that would have performed the integrity comparison and incremented the counter is skipped**. With the default 10-entry config all three files are bypassed, so the counter stops at 0 — not the original 3.
 
-在 R1/R2 上这个差异还会造成输入卡死：开火时（R1 中为 `0xA9E70`，读取开火控制块 `0xB73458+0x22`）代码发现计数不是 3，就调用 `100B2F70` 并进入 `.poop1` 段的混淆 VM，改写 GTA 的输入补丁（`0x541DF5`、`0x53F417`、`0x53F41F` 等），表现为松不开枪、WASD/视角失效。`.poop1` 只是 R1/R2 上这段惩罚逻辑的执行载体，并不是计数不足的根因。R3/R3-1/R4/R5/0.3.DL 没有 `.poop1`，实测计数为 0 时开火也不会锁输入，但它们仍会做同样的三个摘要比较并计数；为与未装插件的原版一致，这里同样补回被跳过的计数。
+On R1/R2 this difference also causes an input lockout: when firing (in R1 at `0xA9E70`, which reads the fire control block at `0xB73458+0x22`), the code sees the counter is not 3, calls `100B2F70` and enters the obfuscated VM in the `.poop1` section, rewriting GTA's input patches (`0x541DF5`, `0x53F417`, `0x53F41F`, etc.). The symptom is that the shot cannot be released and WASD/camera input stops working. The `.poop1` VM is only the execution vehicle for this punishment logic on R1/R2, not the root cause of the missing count. R3/R3-1/R4/R5/0.3.DL have no `.poop1`; with a count of 0 they still fire normally without locking input, but they still perform the same three digest comparisons and counting. To match the original no-plugin behavior, the skipped increments are restored there as well.
 
-修复方式：`HookGetFileIndex` 在按配置返回 `0xFFFFFFFF` 之前，如果文件名是上述三个之一，就把被跳过的那次计数补回去。各客户端通过 `samp.dll` 的 PE `AddressOfEntryPoint` 区分：
+The fix: before `HookGetFileIndex` returns `0xFFFFFFFF` per config, if the filename is one of those three, add back the skipped increment. Clients are distinguished by `samp.dll`'s PE `AddressOfEntryPoint`:
 
-| 版本 | EntryPoint RVA | CGame 全局 RVA | 计数偏移 |
+| Version | EntryPoint RVA | CGame global RVA | Counter offset |
 |---|---:|---:|---:|
 | 0.3.7-R1 | `0x31DF13` | `0x21A10C` | `+0x61` |
 | 0.3.7-R2 | `0x3195DD` | `0x21A114` | `+0x55` |
@@ -151,11 +153,11 @@ SaaPatcher 按文件 bypass 时，`HookGetFileIndex` 返回 `0xFFFFFFFF`，SA-MP
 | 0.3.7-R5 | `0xCBC90` | `0x26EBAC` | `+0x55` |
 | 0.3.DL | `0xFDB60` | `0x2ACA3C` | `+0x55` |
 
-未知 EntryPoint 的 `samp.dll` 不会被写入。使用默认 10 项配置（三个文件都 bypass）时，修复后 7 个版本读到的计数都是 3；R1/R2 上用真实鼠标 `mouse_event` 开火验证补丁保持原始、不再卡死，R3 上也验证了修复后开火正常（弹药 83-17→83-16、补丁不变）。
+A `samp.dll` with an unknown EntryPoint is never written to. With the default 10-entry config (all three bypassed), all 7 versions read a counter of 3 after the fix; on R1/R2 real mouse `mouse_event` firing verified that the patches stay original and the lockout no longer occurs, and R3 also verified normal firing after the fix (ammo 83-17→83-16, patches unchanged).
 
-## 构建
+## Building
 
-需要 Windows x86 MSVC、Windows SDK 和 CMake。运行时只依赖 `KERNEL32.dll`，静态链接 CRT，无第三方库。
+Requires Windows x86 MSVC, the Windows SDK and CMake. At runtime it only depends on `KERNEL32.dll`, with a static CRT and no third-party libraries.
 
 ```powershell
 cmake -S . -B build -A Win32 -DBUILD_TESTING=ON
@@ -163,8 +165,8 @@ cmake --build build --config Release --parallel
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-GitHub 手动构建：**Actions → Build SaaPatcher → Run workflow**，下载 **SaaPatcher-win32.zip**（只含 `SaaPatcher.asi`）。工作流只监听 `workflow_dispatch`，使用 `actions/checkout@v7`、`actions/upload-artifact@v7`。
+Manual GitHub build: **Actions → Build SaaPatcher → Run workflow**, then download **SaaPatcher-win32.zip** (contains only `SaaPatcher.asi`). The workflow only listens to `workflow_dispatch` and uses `actions/checkout@v7` and `actions/upload-artifact@v7`.
 
-## 许可
+## License
 
 [MIT License](LICENSE)
